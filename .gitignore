@@ -1,5 +1,8 @@
+# collector output and state (the sample in sample-data/ is tracked)
+/status.json
+web/status.json
 state.json
-status.json
+secrets.env
 *.log
 __pycache__/
 .env
