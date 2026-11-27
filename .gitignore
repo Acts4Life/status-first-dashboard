@@ -1,0 +1,6 @@
+state.json
+status.json
+*.log
+__pycache__/
+.env
+agent/workstation.json
