@@ -5,15 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Status Board</title>
 <style>
+/* 2026-11-27 rework: machines, all-machine storage and backups; Wi-Fi moved to its own tab. Same tokens as before. */
 :root{--bg:#f6f6f3;--card:#fff;--soft:#efefea;--text:#1c1c1a;--muted:#6b6b66;--line:#e2e2dc;--green:#3f8f3a;--amber:#d98a0b;--red:#d03a38;--blue:#2f78c4;--bg-red:#fbe9e8;--bg-amber:#fbf0dc;--bg-green:#e7f3e3}
-@media (prefers-color-scheme:dark){:root{--bg:#16171a;--card:#202226;--soft:#2a2c31;--text:#ececea;--muted:#9a9a95;--line:#34363b;--green:#5fba58;--amber:#e8a63a;--red:#ee6361;--blue:#5aa0e8;--bg-red:#3a2323;--bg-amber:#3a2f1c;--bg-green:#1f3320}}
+@media (prefers-color-scheme:dark){:root{--bg:#16171a;--card:#202226;--soft:#2a2c31;--text:#ececea;--muted:#9a9a95;--line:#34363b;--green:#5fba58;--amber:#e8a63a;--red:#ee6361;--blue:#5aa0e8;--bg-red:#3a2323;--bg-amber:#3a2f1c;--bg-green:#1f3320;color-scheme:dark}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:1100px;margin:0 auto;padding:18px 16px 40px}
 header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 h1{font-size:19px;font-weight:600;margin:0}
+h2{font-size:13px;font-weight:600;color:var(--muted);margin:24px 0 8px;letter-spacing:.02em;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+h2 span{font-weight:400}
 .live{font-size:13px;color:var(--muted)}
-.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:baseline}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:baseline;flex:none}
 .banner{margin:14px 0 4px;border-radius:14px;padding:16px 20px;display:flex;align-items:center;gap:14px}
 .banner b{font-size:21px;font-weight:600;display:block}
 .banner span{font-size:14px}
@@ -22,35 +25,47 @@ h1{font-size:19px;font-weight:600;margin:0}
 .banner.bad{background:var(--bg-red);color:var(--red)}
 .banner.stale{background:var(--soft);color:var(--muted)}
 .banner .ic{font-size:28px;line-height:1}
-h2{font-size:13px;font-weight:600;color:var(--muted);margin:22px 0 8px;text-transform:none;letter-spacing:.02em}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
-.grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;min-width:0}
+.grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+.cols{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
 .row{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
 .row:first-child{border-top:0}
 .row .t{flex:1;min-width:0}
 .row .t b{font-weight:600}
 .sub{font-size:13px;color:var(--muted)}
-.bar{height:6px;border-radius:3px;background:var(--soft);overflow:hidden;margin-top:4px}
-.bar i{display:block;height:100%;border-radius:3px}
+.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{height:7px;border-radius:4px;background:var(--soft);overflow:hidden;margin-top:5px}
+.bar i{display:block;height:100%;border-radius:4px}
 svg{display:block;width:100%}
-.big{font-size:26px;font-weight:600}
 .empty{padding:6px 0;color:var(--muted)}
-.tag{font-size:12px;padding:2px 9px;border-radius:10px;background:var(--soft);color:var(--muted)}
-.cols{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
-.pill{font-size:12px;padding:2px 10px;border-radius:10px;font-weight:600;white-space:nowrap}
-.r-Excellent{background:var(--bg-green);color:var(--green)}
-.r-Good{background:var(--bg-green);color:var(--green);opacity:.8}
-.r-Fair{background:var(--bg-amber);color:var(--amber)}
-.r-Bad{background:var(--bg-red);color:var(--red)}
-.tbl{width:100%;border-collapse:collapse;font-size:14px}
-.tbl th{text-align:left;font-size:12px;font-weight:600;color:var(--muted);padding:6px 8px;border-bottom:1px solid var(--line)}
-.tbl td{padding:8px;border-top:1px solid var(--line);vertical-align:middle}
-.tbl tr:first-child td{border-top:0}
-.tbl .n{font-variant-numeric:tabular-nums;white-space:nowrap}
-.scroll{overflow-x:auto}
-.counts{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
-@media (max-width:620px){.tbl .hide-s{display:none}}
-@media (max-width:520px){main{padding:12px 10px 30px}.banner b{font-size:18px}}
+.tag{font-size:12px;padding:2px 9px;border-radius:10px;background:var(--soft);color:var(--muted);white-space:nowrap}
+.pill{font-size:12px;padding:2px 9px;border-radius:10px;font-weight:600;white-space:nowrap}
+.p-ok{background:var(--bg-green);color:var(--green)}
+.p-warn{background:var(--bg-amber);color:var(--amber)}
+.p-bad{background:var(--bg-red);color:var(--red)}
+.p-stale{background:var(--soft);color:var(--muted)}
+/* machine cards */
+.mh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.mh b{font-size:16px;font-weight:600}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0 8px}
+.metric .v{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.2}
+.metric .k{font-size:12px;color:var(--muted)}
+.ping-only{margin:12px 0 8px;font-size:14px}
+/* storage */
+#storage{align-items:start}
+.st-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:4px}
+.st-head b{font-size:15px}
+.drive{padding:9px 0;border-top:1px solid var(--line)}
+.drive:first-of-type{border-top:0}
+.drive .top{display:flex;justify-content:space-between;gap:10px;font-size:14px}
+.drive .top span:first-child{min-width:0;overflow-wrap:anywhere}
+.drive .pct{font-weight:600;font-variant-numeric:tabular-nums}
+.summary{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.summary .card{flex:1;min-width:170px;padding:12px 16px}
+.summary .v{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+/* backups */
+.bk .when{text-align:right;min-width:96px}
+@media (max-width:520px){main{padding:12px 10px 30px}.banner b{font-size:18px}.bk .when{min-width:74px}}
 </style>
 </head>
 <body>
@@ -65,29 +80,23 @@ svg{display:block;width:100%}
 <h2>Needs attention</h2>
 <div class="card" id="attn"><div class="empty">Loading…</div></div>
 
-<h2>app-server</h2>
-<div class="grid" id="selfcards"></div>
+<h2>Machines</h2>
+<div class="grid" id="machines"></div>
 
-<h2>workstation</h2>
-<div id="workstation"></div>
+<h2 id="storage-h">Storage</h2>
+<div class="summary" id="storage-sum"></div>
+<div class="grid" id="storage"></div>
 
-<h2>NAS</h2>
-<div id="nas"></div>
+<h2>Backups</h2>
+<div class="card" id="backups"><div class="empty">Loading…</div></div>
 
-<h2>Wi-Fi clients</h2>
-<div class="card" id="wifi"></div>
-
-<h2>Network and hosts</h2>
-<div class="cols">
-  <div class="card" id="wan"></div>
-  <div class="card" id="hosts"></div>
-</div>
-
-<h2>Services</h2>
+<h2>Services on app-server</h2>
 <div class="card" id="cts"></div>
 
-<h2>Recent activity</h2>
-<div class="card" id="events"></div>
+<div class="cols" style="margin-top:24px">
+  <div><h2 style="margin-top:0">Internet</h2><div class="card" id="wan"></div></div>
+  <div><h2 style="margin-top:0">Recent activity</h2><div class="card" id="events"></div></div>
+</div>
 </main>
 
 <script>
@@ -96,18 +105,41 @@ var URL_ = Q.get("src") || "status.json";
 var DEMO = Q.has("demo");   // demo mode: treat sample data as fresh
 var last = null, lastOk = 0;
 
-function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim()}
-function ago(ts){var s=Math.max(0,Math.round(Date.now()/1000-ts));if(s<60)return s+"s ago";if(s<3600)return Math.round(s/60)+" min ago";if(s<86400)return Math.round(s/3600)+" h ago";return Math.round(s/86400)+" d ago"}
-function dur(s){var d=Math.floor(s/86400),h=Math.floor(s%86400/3600);return d?d+" d "+h+" h":h+" h "+Math.floor(s%3600/60)+" min"}
+function ago(ts){var s=Math.max(0,Math.round(Date.now()/1000-ts));if(s<60)return s+" s ago";if(s<3600)return Math.round(s/60)+" min ago";if(s<86400)return Math.round(s/3600)+" h ago";return Math.round(s/86400)+" days ago"}
+function dur(s){if(s==null)return "–";var d=Math.floor(s/86400),h=Math.floor(s%86400/3600);return d?d+" d "+h+" h":h+" h "+Math.floor(s%3600/60)+" min"}
 function clock(ts){return new Date(ts*1000).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}
+function gb(b){return b>=1e12?(b/1e12).toFixed(1)+" TB":b>=1e9?Math.round(b/1e9)+" GB":Math.round(b/1e6)+" MB"}
+function lvlColor(p,warn,crit){return p>=crit?css("--red"):p>=warn?css("--amber"):css("--blue")}
 
 function spark(a,color,h){
-  h=h||34;var w=240;if(!a||a.length<2)return "";
+  h=h||30;var w=240;if(!a||a.length<2)return "";
   var m=Math.max.apply(null,a.concat([1])),p=a.map(function(v,i){return (i/(a.length-1)*w).toFixed(1)+","+(h-2-(v/m)*(h-6)).toFixed(1)}).join(" ");
-  return '<svg viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none" style="height:'+h+'px"><polygon points="0,'+h+" "+p+" "+w+","+h+'" fill="'+color+'" opacity=".12"/><polyline points="'+p+'" fill="none" stroke="'+color+'" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>';
+  return '<svg viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none" style="height:'+h+'px" aria-hidden="true"><polygon points="0,'+h+" "+p+" "+w+","+h+'" fill="'+color+'" opacity=".12"/><polyline points="'+p+'" fill="none" stroke="'+color+'" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>';
 }
-function bar(v,warn,crit){var c=v>=crit?css("--red"):v>=warn?css("--amber"):css("--blue");return '<div class="bar"><i style="width:'+Math.min(100,v)+'%;background:'+c+'"></i></div>'}
+function bar(v,warn,crit){return '<div class="bar"><i style="width:'+Math.min(100,v)+'%;background:'+lvlColor(v,warn,crit)+'"></i></div>'}
+function metric(label,val,hist,warn,crit){
+  if(val==null)return '<div class="metric"><div class="k">'+label+'</div><div class="v">–</div></div>';
+  return '<div class="metric"><div class="k">'+label+'</div><div class="v">'+Math.round(val)+'%</div>'+spark(hist,lvlColor(val,warn,crit))+'</div>';
+}
+
+/* status pill for a machine: from its ping (if it has one) and its report age (if it reports) */
+function machineState(host,reportAge,staleAfter){
+  if(host&&host.down)return ["bad","Not responding"];
+  if(reportAge!=null&&reportAge>staleAfter)return ["warn","Report "+Math.round(reportAge/60)+" min old"];
+  if(host&&!host.up)return ["warn","Missed a check"];
+  return ["ok","Online"];
+}
+function machineCard(m){
+  var st=machineState(m.host,m.age,m.stale||180);
+  var body=m.cpu!==undefined?'<div class="metrics">'+metric("CPU",m.cpu,m.cpuHist,75,90)+metric("Memory",m.mem,m.memHist,85,95)+'</div>':
+    '<div class="ping-only">'+(m.host&&m.host.up?'Answering in '+(m.host.rtt<1?"under 1":Math.round(m.host.rtt))+' ms':'No answer')+'<div class="sub">Reachability only</div></div>';
+  var foot=[];if(m.uptime!=null)foot.push("Up "+dur(m.uptime));if(m.extra)foot.push(m.extra);
+  if(m.host&&m.host.up&&m.cpu!==undefined)foot.push("ping "+(m.host.rtt<1?"<1":Math.round(m.host.rtt))+" ms");
+  return '<div class="card"><div class="mh"><b>'+esc(m.name)+'</b><span class="pill p-'+st[0]+'">'+st[1]+'</span></div>'+
+    '<div class="sub">'+esc(m.role)+'</div>'+body+'<div class="sub">'+foot.map(esc).join(" · ")+'</div></div>';
+}
 
 function render(s){
   var stale = Date.now()/1000 - s.generated > 150;
@@ -122,78 +154,72 @@ function render(s){
     return '<div class="row"><span class="dot" style="background:'+c+';margin:0"></span><div class="t"><b>'+esc(a.title)+'</b><div class="sub">'+esc(a.detail)+'</div></div><span class="tag">'+(a.level==="red"?"Urgent":"Soon")+'</span></div>';
   }).join("") : '<div class="empty">Nothing to do.</div>';
 
-  var me=s.self, cpuC=me.cpu>=90?css("--red"):me.cpu>=75?css("--amber"):css("--blue");
-  document.getElementById("selfcards").innerHTML =
-    '<div class="card"><div class="sub">CPU</div><div class="big">'+Math.round(me.cpu)+'%</div>'+spark(me.cpu_hist,cpuC)+'<div class="sub">'+me.cores+' cores · load '+me.load.toFixed(2)+'</div></div>'+
-    '<div class="card"><div class="sub">Memory</div><div class="big">'+Math.round(me.mem)+'%</div>'+spark(me.mem_hist,css("--blue"))+'<div class="sub">used</div></div>'+
-    '<div class="card"><div class="sub">Disk</div><div class="big">'+Math.round(me.disk)+'%</div>'+bar(me.disk,80,90)+'<div class="sub" style="margin-top:8px">Uptime '+dur(me.uptime)+'</div></div>';
+  renderMachines(s); renderStorage(s.storage||[]); renderBackups(s.backups||[]);
 
-  renderWorkstation(s.workstation); renderNas(s.nas); renderWifi(s.wifi);
-
-  var w=s.wan;
-  document.getElementById("wan").innerHTML = '<div class="sub">Internet (ping to '+esc(w.addr)+')</div>'+
-    '<div class="big">'+(w.rtt==null?"No reply":Math.round(w.rtt)+' ms')+'</div>'+spark(w.hist,w.rtt==null?css("--red"):css("--blue"),46);
-
-  document.getElementById("hosts").innerHTML = '<div class="sub" style="margin-bottom:2px">Other hosts, checked from app-server</div>'+
-    s.hosts.map(function(h){
-      var c = h.down?(h.critical?css("--red"):css("--amber")):h.up?css("--green"):css("--amber");
-      var st = h.down?"Not responding":h.up?(h.rtt<1?"<1":Math.round(h.rtt))+" ms":"Missed a check";
-      return '<div class="row"><span class="dot" style="background:'+c+';margin:0"></span><div class="t"><b>'+esc(h.name)+'</b> <span class="sub">'+esc(h.role)+'</span></div><span class="sub">'+st+'</span></div>';
-    }).join("");
-
-  document.getElementById("cts").innerHTML = s.containers.length ? s.containers.map(function(c){
+  document.getElementById("cts").innerHTML = s.containers.length ? '<div class="cols" style="gap:0 24px">'+s.containers.map(function(c){
     var ok=c.state==="running", col=ok?css("--green"):css("--red");
     return '<div class="row"><span class="dot" style="background:'+col+';margin:0"></span><div class="t"><b>'+esc(c.name)+'</b><div class="sub">'+esc(c.status)+'</div></div><span class="sub">'+(ok?"Running":esc(c.state))+'</span></div>';
-  }).join("") : '<div class="empty">No container data.</div>';
+  }).join("")+'</div>' : '<div class="empty">No container data.</div>';
 
-  document.getElementById("events").innerHTML = s.events.length ? s.events.map(function(e){
-    return '<div class="row"><span class="sub" style="width:72px">'+clock(e.ts)+'</span><div class="t">'+esc(e.text)+'</div></div>';
+  var w=s.wan;
+  document.getElementById("wan").innerHTML = '<div class="sub">Ping to '+esc(w.addr)+', last 20 minutes</div>'+
+    '<div class="metric"><div class="v">'+(w.rtt==null?"No reply":Math.round(w.rtt)+' ms')+'</div></div>'+spark(w.hist,w.rtt==null?css("--red"):css("--blue"),46)+
+    '<div class="sub" style="margin-top:6px">Device-by-device Wi-Fi is on the Wi-Fi tab.</div>';
+
+  document.getElementById("events").innerHTML = s.events.length ? s.events.slice(0,8).map(function(e){
+    return '<div class="row"><span class="sub n" style="width:64px">'+clock(e.ts)+'</span><div class="t">'+esc(e.text)+'</div></div>';
   }).join("") : '<div class="empty">Nothing has changed since the collector started.</div>';
 }
 
-function gb(b){return b>=1e12?(b/1e12).toFixed(1)+" TB":Math.round(b/1e9)+" GB"}
-function pctUsed(size,free){return size?Math.round(100*(1-free/size)):0}
-
-function renderWorkstation(f){
-  var el=document.getElementById("workstation");
-  if(!f){el.innerHTML='<div class="card"><div class="empty">No report from workstation yet. The reporter task on workstation sends one every minute once it is set up.</div></div>';return}
-  var stale=f.age>180, cpuC=f.cpu>=90?css("--red"):f.cpu>=75?css("--amber"):css("--blue");
-  var note=stale?'<div class="sub" style="color:var(--amber)">Last report '+ago(f.ts)+'</div>':'';
-  var disks=(f.disks||[]).map(function(d){var p=pctUsed(d.size,d.free);
-    return '<div class="row"><div class="t"><b>'+esc(d.d)+'</b> <span class="sub">'+esc(d.label||"")+'</span>'+bar(p,80,90)+'</div><span class="sub n">'+p+'% · '+gb(d.free)+' free of '+gb(d.size)+'</span></div>'}).join("");
-  el.innerHTML='<div class="grid">'+
-    '<div class="card"><div class="sub">CPU</div><div class="big">'+Math.round(f.cpu)+'%</div>'+spark(f.cpu_hist,cpuC)+'<div class="sub">'+f.cores+' threads</div>'+note+'</div>'+
-    '<div class="card"><div class="sub">Memory</div><div class="big">'+Math.round(f.mem)+'%</div>'+spark(f.mem_hist,css("--blue"))+'<div class="sub">of '+f.mem_gb+' GB</div></div>'+
-    '<div class="card"><div class="sub">Uptime</div><div class="big">'+dur(f.uptime)+'</div><div class="sub" style="margin-top:8px">Windows / Hyper-V host</div></div>'+
-    '</div><div class="card" style="margin-top:10px"><div class="sub" style="margin-bottom:2px">Disks</div>'+disks+'</div>';
+function renderMachines(s){
+  var H={};(s.hosts||[]).forEach(function(h){H[h.id]=h});
+  var me=s.self, f=s.workstation, nv=s.nas, hv=s.hive||{}, hh=hv.hive||{}, rr=hv.runner||{}, hist=hv.hist||{};
+  var guests=(hh.guests||[]), running=guests.filter(function(g){return g.status==="running"}).length;
+  var list=[
+    {name:"app-server",role:"Docker host · Home Assistant, the home agent, the infra agent",cpu:me.cpu,mem:me.mem,cpuHist:me.cpu_hist,memHist:me.mem_hist,uptime:me.uptime,extra:"load "+me.load.toFixed(2)},
+    {name:"vm-host",role:"Proxmox host · Mac Pro",host:H.hive,age:hv.age,cpu:hh.error?null:hh.cpu,mem:hh.error?null:hh.mem,cpuHist:hist.hive_cpu,memHist:hist.hive_mem,uptime:hh.uptime,
+      extra:hh.error?"Proxmox API not reachable":guests.length?running+" of "+guests.length+" VM"+(guests.length>1?"s":"")+" running":"no VMs"},
+    {name:"automation-vm",role:"Automation VM · Job-Hunt, the infra agent 7 AM report",host:H.runner,age:hv.age,cpu:rr.error?null:rr.cpu,mem:rr.error?null:rr.mem,cpuHist:hist.runner_cpu,memHist:hist.runner_mem,uptime:rr.uptime,
+      extra:rr.mem_total?Math.round(rr.mem_total/1e9)+" GB memory":null},
+    f?{name:"workstation",role:"This PC · Hyper-V host",host:H.workstation,age:f.age,cpu:f.cpu,mem:f.mem,cpuHist:f.cpu_hist,memHist:f.mem_hist,uptime:f.uptime,extra:f.mem_gb+" GB memory"}
+     :{name:"workstation",role:"This PC · Hyper-V host",host:H.workstation},
+    {name:"nas",role:"TrueNAS"+(nv&&nv.version?" "+nv.version.replace("TrueNAS-SCALE-",""):""),host:H.vault,uptime:nv&&!nv.error?nv.uptime:null,
+      extra:nv&&!nv.error?(nv.alerts.length?nv.alerts.length+" TrueNAS notice"+(nv.alerts.length>1?"s":""):"no TrueNAS notices"):"TrueNAS API not reachable"},
+    {name:"firewall",role:"FortiGate firewall",host:H.gate},
+    {name:"office-vm",role:"Business VM",host:H.office}
+  ];
+  document.getElementById("machines").innerHTML=list.map(machineCard).join("");
 }
 
-function renderNas(n){
-  var el=document.getElementById("nas");
-  if(!n){el.innerHTML='<div class="card"><div class="empty">No NAS data.</div></div>';return}
-  if(n.error){el.innerHTML='<div class="card"><div class="empty">Could not reach TrueNAS: '+esc(n.error)+'</div></div>';return}
-  var pools=n.pools.map(function(p){var ok=p.healthy&&p.status==="ONLINE",c=ok?css("--green"):css("--red");
-    return '<div class="row"><span class="dot" style="background:'+c+';margin:0"></span><div class="t"><b>'+esc(p.name)+'</b> <span class="sub">'+esc(p.status.toLowerCase())+(p.scrub?' · scrub '+esc(p.scrub.toLowerCase()):'')+'</span>'+bar(p.pct||0,80,90)+'</div><span class="sub n">'+Math.round(p.pct||0)+'% · '+gb(p.used)+' of '+gb(p.size)+'</span></div>'}).join("");
-  var disks=n.disks.map(function(d){return '<div class="row"><div class="t"><b>'+esc(d.name)+'</b> <span class="sub">'+esc(d.model||"")+'</span></div><span class="sub n">'+gb(d.size)+'</span></div>'}).join("");
-  var al=n.alerts.length?n.alerts.map(function(a){return '<div class="row"><span class="tag">'+esc(a.level.toLowerCase())+'</span><div class="t sub">'+esc(a.text)+'</div></div>'}).join(""):'<div class="empty">No alerts.</div>';
-  el.innerHTML='<div class="grid">'+
-    '<div class="card"><div class="sub">Load</div><div class="big">'+n.load.toFixed(2)+'</div><div class="sub">'+n.cores+' cores</div></div>'+
-    '<div class="card"><div class="sub">Memory</div><div class="big">'+gb(n.mem_total)+'</div><div class="sub">installed</div></div>'+
-    '<div class="card"><div class="sub">Uptime</div><div class="big">'+dur(n.uptime)+'</div><div class="sub">'+esc((n.version||"").replace("TrueNAS-",""))+'</div></div>'+
-    '</div><div class="cols" style="margin-top:10px"><div class="card"><div class="sub" style="margin-bottom:2px">Pools</div>'+pools+
-    '</div><div class="card"><div class="sub" style="margin-bottom:2px">Disks</div>'+disks+'</div></div>'+
-    '<div class="card" style="margin-top:10px"><div class="sub" style="margin-bottom:2px">TrueNAS alerts</div>'+al+'</div>';
+function renderStorage(rows){
+  if(!rows.length){document.getElementById("storage").innerHTML='<div class="card empty">No storage data yet.</div>';return}
+  var byM={},order=[];
+  rows.forEach(function(r){if(!byM[r.machine]){byM[r.machine]=[];order.push(r.machine)}byM[r.machine].push(r)});
+  var fullest=rows.slice().sort(function(a,b){return b.pct-a.pct})[0];
+  var used=rows.reduce(function(t,r){return t+r.used},0),total=rows.reduce(function(t,r){return t+r.total},0);
+  var hot=rows.filter(function(r){return r.pct>=80}).length;
+  document.getElementById("storage-h").innerHTML='Storage <span>'+rows.length+' drives on '+order.length+' machines</span>';
+  document.getElementById("storage-sum").innerHTML=
+    '<div class="card"><div class="sub">Fullest drive</div><div class="v" style="color:'+lvlColor(fullest.pct,80,90)+'">'+Math.round(fullest.pct)+'%</div><div class="sub">'+esc(fullest.machine)+' '+esc(fullest.name)+'</div></div>'+
+    '<div class="card"><div class="sub">Drives over 80%</div><div class="v" style="color:'+(hot?css("--amber"):css("--green"))+'">'+hot+'</div><div class="sub">'+(hot?"filling up":"all have room")+'</div></div>'+
+    '<div class="card"><div class="sub">Used across everything</div><div class="v">'+gb(used)+'</div><div class="sub">of '+gb(total)+' · '+gb(total-used)+' free</div></div>';
+  order.sort(function(a,b){return Math.max.apply(null,byM[b].map(function(r){return r.pct}))-Math.max.apply(null,byM[a].map(function(r){return r.pct}))});
+  document.getElementById("storage").innerHTML=order.map(function(m){
+    var ds=byM[m].slice().sort(function(a,b){return b.pct-a.pct}),st=ds.some(function(d){return d.stale});
+    return '<div class="card"><div class="st-head"><b>'+esc(m)+'</b>'+(st?'<span class="pill p-stale">old report</span>':'')+'</div>'+ds.map(function(d){
+      return '<div class="drive"><div class="top"><span>'+(d.name==="/"?"System disk":esc(d.name))+'</span><span class="pct" style="color:'+lvlColor(d.pct,80,90)+'">'+Math.round(d.pct)+'%</span></div>'+
+        bar(d.pct,80,90)+'<div class="sub n" style="margin-top:4px">'+gb(d.total-d.used)+' free of '+gb(d.total)+'</div></div>'}).join("")+'</div>'}).join("");
 }
 
-function renderWifi(w){
-  var el=document.getElementById("wifi");
-  if(!w){el.innerHTML='<div class="empty">No Wi-Fi data.</div>';return}
-  if(w.error){el.innerHTML='<div class="empty">Could not read the FortiGate: '+esc(w.error)+'</div>';return}
-  var counts='<div class="counts">'+["Excellent","Good","Fair","Bad"].map(function(k){return '<span class="pill r-'+k+'">'+w.counts[k]+' '+k.toLowerCase()+'</span>'}).join("")+'<span class="sub" style="align-self:center">'+w.total+' connected · top '+w.top.length+' by traffic below</span></div>';
-  var rows=w.top.map(function(c){
-    return '<tr><td><b>'+esc(c.name)+'</b><div class="sub">'+esc(c.ip||"")+'</div></td><td class="hide-s">'+esc(c.ap||"")+'<div class="sub">'+esc(c.band)+'</div></td>'+
-      '<td class="n">'+c.signal+' dBm<div class="sub">SNR '+c.snr+'</div></td><td class="n hide-s">'+(c.kbps>=1000?(c.kbps/1000).toFixed(1)+' Mbps':c.kbps+' kbps')+'</td><td><span class="pill r-'+c.rating+'">'+c.rating+'</span></td></tr>'}).join("");
-  el.innerHTML=counts+'<div class="scroll"><table class="tbl"><thead><tr><th>Device</th><th class="hide-s">Access point</th><th>Signal</th><th class="hide-s">Traffic</th><th>Connection</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+function renderBackups(rows){
+  var el=document.getElementById("backups");
+  if(!rows.length){el.innerHTML='<div class="empty">No backup data yet.</div>';return}
+  var label={ok:"Recent",warn:"Needs a look",bad:"Out of date"};
+  el.innerHTML=rows.map(function(b){
+    var c=b.level==="ok"?css("--green"):b.level==="warn"?css("--amber"):css("--red");
+    var when=b.last?ago(b.last):"never";
+    return '<div class="row bk"><span class="dot" style="background:'+c+';margin:0"></span><div class="t"><b>'+esc(b.name)+'</b> <span class="pill p-'+b.level+'">'+label[b.level]+'</span><div class="sub">'+esc(b.detail)+'</div></div>'+
+      '<div class="when"><div class="sub">Last backup</div><div class="n">'+esc(when)+'</div></div></div>'}).join("");
 }
 
 function tick(){

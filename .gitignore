@@ -7,3 +7,8 @@ secrets.env
 __pycache__/
 .env
 agent/workstation.json
+inbox/
+*.tmp
+# filled-in copies of the template (keep only the fictional example)
+*.local.json
+my-site.json

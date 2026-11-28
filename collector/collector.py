@@ -29,6 +29,14 @@ SAMPLES = 2
 INTERVAL = 30
 HISTORY = 40          # points kept for sparklines
 EVENTS = 12           # recent events kept
+# 2026-11-27: Wi-Fi clients and DHCP leases now come from the Wi-Fi tab's collector (~/wifi-collector), which reads
+# them through firewall-proxy. This collector's own FG_API_KEY is rejected by the FortiGate (401 since at least
+# 2026-11-10), and retrying it every few minutes is failed-login noise on the firewall. Set FG_DIRECT = True
+# only after FG_API_KEY in secrets.env is replaced with a working key; reservation names then refresh again.
+FG_DIRECT = False
+WIFI_FEED = "/opt/wifi-collector/clients-raw.json"
+LEASES_FEED = "/opt/wifi-collector/leases-raw.json"
+FEED_STALE = 180      # seconds before the Wi-Fi feed counts as not updating
 
 # name, address, probe, critical. probe is "icmp" or "tcp:<port>".
 HOSTS = [
@@ -36,8 +44,24 @@ HOSTS = [
     {"id": "workstation", "name": "workstation", "role": "Hyper-V host", "addr": "192.0.2.44", "probe": "icmp", "critical": True},
     {"id": "vault", "name": "nas", "role": "NAS", "addr": "198.51.100.10", "probe": "icmp", "critical": True},
     {"id": "office", "name": "office-vm", "role": "Business VM", "addr": "203.0.113.2", "probe": "tcp:22", "critical": False},
+    {"id": "hive", "name": "vm-host", "role": "Proxmox host", "addr": "192.0.2.60", "probe": "icmp", "critical": True},
+    {"id": "runner", "name": "automation-vm", "role": "Automation VM", "addr": "192.0.2.61", "probe": "icmp", "critical": True},
 ]
-INTERNET = "1.1.1.1"
+# 2026-11-27: vm-host and automation-vm report through automation-vm's reporter (agent/hive_report.py, systemd timer
+# status-board-report) into inbox/hive.json, like workstation's workstation.json.
+HIVE_REPORT = os.environ.get("STATUS_HIVE_REPORT", "/opt/status-board/inbox/hive.json")
+HIVE_STALE = 180
+# Backups shown on the Systems tab (2026-11-27). Ages in hours.
+HA_BACKUPS = "/opt/homeassistant/backups"
+N8N_BACKUPS = "/opt/n8n_backups"
+HA_BACKUP_WARN, HA_BACKUP_BAD = 36, 72
+N8N_BACKUP_WARN, N8N_BACKUP_BAD = 8 * 24, 30 * 24
+LOCAL_FS = {"ext4", "ext3", "xfs", "btrfs", "zfs", "vfat"}
+INTERNET = "1.1.1.1"   # label only; the live check uses WAN_TARGETS below
+# Internet is only "down" when ALL of these fail (2026-11-19: Cloudflare alone was
+# lossy/slow while the internet was fine, which caused a false RED alert).
+WAN_TARGETS = ["1.1.1.1", "8.8.8.8", "203.0.113.53"]
+ISP_MODEM = "192.0.2.254"   # hop 2 from the firewall, used only for the diagnosis text
 
 # Containers that should always be running.
 CONTAINERS = [
@@ -109,6 +133,32 @@ def ping(addr):
     return float(m.group(1)) if m else None
 
 
+def wan_check():
+    """Ping every WAN target (one retry for any that miss). Returns (best_rtt, addr_of_best, failed_list)."""
+    best, best_addr, failed = None, WAN_TARGETS[0], []
+    for a in WAN_TARGETS:
+        r = ping(a)
+        if r is None:
+            r = ping(a)
+        if r is None:
+            failed.append(a)
+        elif best is None or r < best:
+            best, best_addr = r, a
+    return best, best_addr, failed
+
+
+def wan_diagnosis(failed):
+    gate = ping("192.0.2.1") is not None
+    modem = ping(ISP_MODEM) is not None
+    try:
+        socket.getaddrinfo("example.com", 443)
+        dns = True
+    except Exception:
+        dns = False
+    return "Failed: %s. Firewall reachable: %s. ISP modem reachable: %s. DNS works: %s." % (
+        ", ".join(failed), "yes" if gate else "NO", "yes" if modem else "NO", "yes" if dns else "NO")
+
+
 def tcp(addr, port):
     start = time.time()
     try:
@@ -156,6 +206,7 @@ def api_get(url, token):
 
 
 RATINGS = ["Bad", "Fair", "Good", "Excellent"]
+LAST_ROWS = []
 
 
 def wifi_rating(c):
@@ -179,7 +230,7 @@ def reservation_names(sec, state):
     """MAC -> description from the home Wi-Fi DHCP reservations (the names set on the FortiGate).
     Refreshed every 10 minutes to keep FortiGate API calls low."""
     cache = state.get("dhcp_names") or {}
-    if time.time() - cache.get("ts", 0) < 600:
+    if not FG_DIRECT or time.time() - cache.get("ts", 0) < 600 or state.get("fg_cool", 0) > time.time():
         return cache.get("names", {})
     names = {}
     try:
@@ -203,14 +254,37 @@ def client_name(c, names=None):
     return ("%s device" % maker) if maker else "Unknown device"
 
 
-def wifi(sec, state):
-    if not sec.get("FG_API_KEY"):
-        return None
-    names = reservation_names(sec, state)
+def read_feed(path, max_age):
+    """Rows from a ~/wifi-collector feed file, or None when it is missing or older than max_age seconds."""
     try:
-        rows = api_get(sec["FG_URL"].rstrip("/") + "/api/v2/monitor/wifi/client", sec["FG_API_KEY"]).get("results", [])
-    except Exception as e:
-        return {"error": str(e)[:120]}
+        with open(path) as f:
+            d = json.load(f)
+    except Exception:
+        return None
+    if time.time() - (d.get("ts") or 0) > max_age:
+        return None
+    return d.get("rows") or []
+
+
+def wifi(sec, state):
+    names = reservation_names(sec, state)
+    if not FG_DIRECT:
+        rows = read_feed(WIFI_FEED, FEED_STALE)
+        if rows is None:
+            return {"error": "Wi-Fi feed from the Wi-Fi tab is not updating"}
+        rows = list(rows)
+    else:
+        if not sec.get("FG_API_KEY"):
+            return None
+        if state.get("fg_cool", 0) > time.time():
+            return {"error": "FortiGate rate-limited; backing off"}
+        try:
+            rows = api_get(sec["FG_URL"].rstrip("/") + "/api/v2/monitor/wifi/client", sec["FG_API_KEY"]).get("results", [])
+        except Exception as e:
+            if "429" in str(e):
+                state["fg_cool"] = time.time() + 300   # stop retrying for 5 minutes; hammering extends the lockout
+            return {"error": str(e)[:120]}
+    LAST_ROWS[:] = rows   # raw rows for watcher.py
     rows.sort(key=lambda c: -((c.get("bandwidth_tx") or 0) + (c.get("bandwidth_rx") or 0)))
     counts = {k: 0 for k in RATINGS}
     out = []
@@ -261,6 +335,125 @@ def workstation():
     return r
 
 
+def local_disks():
+    """Local filesystems on app-server (network mounts are left out; the NAS reports its own pools)."""
+    out, seen = [], set()
+    try:
+        with open("/proc/mounts") as f:
+            for line in f:
+                dev, mnt, fs = line.split()[:3]
+                if fs not in LOCAL_FS or dev in seen:
+                    continue
+                seen.add(dev)
+                u = shutil.disk_usage(mnt)
+                if u.total >= 1e9:
+                    out.append({"name": mnt, "used": u.used, "total": u.total})
+    except Exception:
+        pass
+    return out
+
+
+def hive_report():
+    try:
+        with open(HIVE_REPORT) as f:
+            r = json.load(f)
+    except Exception:
+        return None
+    r["ts"] = int(os.path.getmtime(HIVE_REPORT))   # arrival time, like workstation
+    r["age"] = int(time.time()) - r["ts"]
+    return r
+
+
+def newest_file(path, suffixes):
+    try:
+        files = [os.path.join(path, f) for f in os.listdir(path) if f.endswith(suffixes)]
+    except Exception:
+        return None, 0, 0
+    if not files:
+        return None, 0, 0
+    newest = max(files, key=os.path.getmtime)
+    return int(os.path.getmtime(newest)), len(files), sum(os.path.getsize(f) for f in files)
+
+
+def nas_jobs(sec, state):
+    """Snapshot, replication and cloud-sync task counts on TrueNAS, refreshed every 15 minutes."""
+    cache = state.get("nas_jobs") or {}
+    if time.time() - cache.get("ts", 0) < 900:
+        return cache.get("jobs")
+    base, key = sec.get("TRUENAS_API_BASE", "").rstrip("/"), sec.get("TRUENAS_API_KEY")
+    if not key:
+        return None
+    try:
+        jobs = {k: len(api_get(base + p, key)) for k, p in
+                (("snapshot", "/pool/snapshottask"), ("replication", "/replication"), ("cloudsync", "/cloudsync"))}
+    except Exception:
+        return cache.get("jobs")
+    state["nas_jobs"] = {"ts": int(time.time()), "jobs": jobs}
+    return jobs
+
+
+def backups(hv, nasjobs):
+    """One row per thing that should be backed up: when it last was, and whether that is recent enough."""
+    now = time.time()
+    rows = []
+
+    def age_level(ts, warn_h, bad_h):
+        if ts is None:
+            return "bad"
+        h = (now - ts) / 3600
+        return "ok" if h < warn_h else "warn" if h < bad_h else "bad"
+
+    ts, n, size = newest_file(HA_BACKUPS, (".tar",))
+    rows.append({"id": "ha", "name": "Home Assistant", "last": ts, "level": age_level(ts, HA_BACKUP_WARN, HA_BACKUP_BAD),
+                 "detail": ("Automatic daily backup. %d kept, %.1f GB. Stored on app-server only, so a disk failure there loses them too."
+                            % (n, size / 1e9)) if ts else "No backup files found."})
+    ts, n, size = newest_file(N8N_BACKUPS, (".tar.gz", ".tgz", ".json", ".zip"))
+    rows.append({"id": "n8n", "name": "n8n workflows", "last": ts, "level": age_level(ts, N8N_BACKUP_WARN, N8N_BACKUP_BAD),
+                 "detail": "Manual backup in ~/n8n_backups; nothing makes it automatically." if ts else "No backup files found."})
+    if nasjobs is not None:
+        snap = nasjobs.get("snapshot", 0)
+        other = nasjobs.get("replication", 0) + nasjobs.get("cloudsync", 0)
+        rows.append({"id": "nas", "name": "NAS data", "last": None,
+                     "level": "ok" if snap else "warn",
+                     "detail": ("%d snapshot schedule(s)" % snap if snap else "No snapshot schedule: a deleted or overwritten file cannot be rolled back.")
+                     + (" %d copy job(s) to another place." % other if other else " No copy of the NAS exists anywhere else.")})
+    h = (hv or {}).get("hive") or {}
+    if h and not h.get("error"):
+        jobs = [j for j in h.get("backup_jobs", []) if j.get("enabled")]
+        lb = h.get("last_backup") or {}
+        rows.append({"id": "pve", "name": "automation-vm VM", "last": lb.get("end"),
+                     "level": ("ok" if lb.get("status") == "OK" and now - (lb.get("end") or 0) < 8 * 86400 else "warn") if jobs else "warn",
+                     "detail": ("%d Proxmox backup job(s), last run %s." % (len(jobs), (lb.get("status") or "never").lower())) if jobs
+                     else "No Proxmox backup job: the VM that runs Job-Hunt and the infra agent report has never been backed up."})
+    return rows
+
+
+def storage_list(local, fg, nv, hv):
+    """Every disk on every machine, one list for the Storage section."""
+    rows = []
+
+    def add(machine, name, used, total, note=None, stale=False):
+        if total:
+            rows.append({"machine": machine, "name": name, "used": used, "total": total,
+                         "pct": round(100 * used / total, 1), "note": note, "stale": stale})
+    for d in local:
+        add("app-server", d["name"], d["used"], d["total"])
+    if fg:
+        for d in fg.get("disks", []):
+            add("workstation", "%s %s" % (d["d"], d.get("label") or ""), d["size"] - d["free"], d["size"], stale=fg["age"] > WORKSTATION_STALE)
+    if nv and not nv.get("error"):
+        for p in nv.get("pools", []):
+            add("nas", p["name"], p.get("used") or 0, p.get("size"), note="pool")
+    r = (hv or {}).get("runner") or {}
+    for d in r.get("disks", []) if not r.get("error") else []:
+        add("automation-vm", d["name"], d["used"], d["total"], stale=hv["age"] > HIVE_STALE)
+    h = (hv or {}).get("hive") or {}
+    labels = {"local": "system and backups (local)", "local-lvm": "VM disks (local-lvm)"}
+    for s in h.get("storage", []) if not h.get("error") else []:
+        add("vm-host", labels.get(s["name"], s["name"]), s.get("used") or 0, s.get("total"), stale=hv["age"] > HIVE_STALE)
+    return rows
+
+
 def push(lst, v, n=HISTORY):
     lst.append(v)
     del lst[:-n]
@@ -290,7 +483,9 @@ def sample(state, extra):
         streak[key] = streak.get(key, 0) + 1 if cond else 0
         return streak[key]
 
-    wan = ping(INTERNET)
+    wan, wan_addr, wan_failed = wan_check()
+    if wan_failed and wan is not None:
+        print("wan: partial failure, %s unreachable but internet is up via %s" % (", ".join(wan_failed), wan_addr))
     push(hist.setdefault("wan", []), wan if wan is not None else 0)
 
     hosts = []
@@ -317,11 +512,11 @@ def sample(state, extra):
             flag("red" if h["critical"] else "amber", "down:" + h["id"],
                  "%s is not responding" % h["name"], "%s (%s) has not answered for about a minute." % (h["role"], h["addr"]))
     if wan is None and streak_of("wan_down", True) >= DOWN_N:
-        flag("red", "wan", "Internet check is failing", "Pings to %s are not getting through." % INTERNET)
+        flag("red", "wan", "Internet is down", wan_diagnosis(wan_failed))
     elif wan is not None:
         streak["wan_down"] = 0
         if wan > RTT_WARN:
-            flag("amber", "wan_slow", "Internet is slow", "Round trip to %s is %d ms." % (INTERNET, wan))
+            flag("amber", "wan_slow", "Internet is slow", "Best round trip (via %s) is %d ms." % (wan_addr, wan))
 
     c_cpu_warn = streak_of("cpu_warn", cpu >= CPU_WARN)
     c_cpu_crit = streak_of("cpu_crit", cpu >= CPU_CRIT)
@@ -374,6 +569,35 @@ def sample(state, extra):
             elif p["pct"] is not None and p["pct"] >= POOL_WARN:
                 flag("amber", "pool:" + p["name"], "NAS pool %s is filling up" % p["name"], "%d%% used." % p["pct"])
 
+    hv = hive_report()
+    if hv:
+        h, r = hv.get("hive") or {}, hv.get("runner") or {}
+        for key, v in (("hive_cpu", h.get("cpu")), ("hive_mem", h.get("mem")), ("runner_cpu", r.get("cpu")), ("runner_mem", r.get("mem"))):
+            push(hist.setdefault(key, []), v or 0)
+        hv["hist"] = {k: hist[k] for k in ("hive_cpu", "hive_mem", "runner_cpu", "runner_mem")}
+        if hv["age"] > HIVE_STALE:
+            flag("amber", "hive_stale", "vm-host and automation-vm stopped reporting",
+                 "The last report was %d minutes ago. Check the status-board-report timer on automation-vm." % (hv["age"] // 60))
+        else:
+            if h.get("error"):
+                flag("amber", "hive_api", "Can't read vm-host", "automation-vm could not reach the Proxmox API (%s)." % h["error"])
+            for g in h.get("guests", []):
+                if g.get("status") != "running":
+                    flag("amber", "guest:%s" % g["id"], "%s %s is %s" % (g["kind"], g.get("name") or g["id"], g.get("status")),
+                         "On vm-host. Anything it runs is stopped too.")
+
+    storage = storage_list(local_disks(), fg, nv, hv)
+    for s in storage:
+        if s["machine"] in ("vm-host", "automation-vm") and not s["stale"] and s["pct"] >= DISK_WARN:
+            flag("red" if s["pct"] >= DISK_CRIT else "amber", "disk:%s:%s" % (s["machine"], s["name"]),
+                 "%s %s is %s" % (s["machine"], s["name"], "almost full" if s["pct"] >= DISK_CRIT else "filling up"), "%d%% used." % s["pct"])
+
+    bk = backups(hv, extra.get("nas_jobs"))
+    for b in bk:
+        if b["id"] == "ha" and b["level"] == "bad":   # only a backup that used to work and stopped is an alert
+            flag("amber", "backup:ha", "Home Assistant has stopped backing up",
+                 "Last backup %s." % (("%d days ago" % ((time.time() - b["last"]) // 86400)) if b["last"] else "not found"))
+
     order = {"red": 0, "amber": 1}
     attention.sort(key=lambda a: order[a["level"]])
     return {
@@ -384,12 +608,15 @@ def sample(state, extra):
             "load": os.getloadavg()[0], "cores": os.cpu_count(),
             "cpu_hist": hist["cpu"], "mem_hist": hist["mem"],
         },
-        "wan": {"addr": INTERNET, "rtt": wan, "hist": hist["wan"]},
+        "wan": {"addr": wan_addr, "rtt": wan, "hist": hist["wan"]},
         "hosts": hosts,
         "containers": conts or [],
         "workstation": fg,
         "nas": nv,
-        "wifi": extra.get("wifi"),
+        "hive": hv,
+        "storage": storage,
+        "backups": bk,
+        "wifi": extra.get("wifi"),   # no longer shown on the page (Wi-Fi tab); kept for anything reading status.json
         "attention": attention,
         "events": state.get("events", []),
     }
@@ -407,13 +634,30 @@ def main():
     state = load_state()
     n = int(sys.argv[1]) if len(sys.argv) > 1 else SAMPLES
     sec = secrets()
-    extra = {"wifi": wifi(sec, state), "nas": nas(sec)}   # once per run: the FortiGate rate-limits hard
+    extra = {"wifi": wifi(sec, state), "nas": nas(sec), "nas_jobs": nas_jobs(sec, state)}   # once per run
+    status = None
     for i in range(n):
         status = sample(state, extra)
         write(status)
         save_state(state)
         if i < n - 1:
             time.sleep(INTERVAL)
+    try:   # network watcher (history, new devices, Telegram alerts); never allowed to break the dashboard
+        import watcher
+        wifi_ok = not (extra["wifi"] or {}).get("error")
+        leases = []
+        if wifi_ok and int(time.time() // 60) % 5 == 0 and not FG_DIRECT:
+            leases = read_feed(LEASES_FEED, 600) or []
+        elif wifi_ok and int(time.time() // 60) % 5 == 0:   # DHCP leases every 5 minutes only: the FortiGate throttles
+            try:
+                leases = api_get(sec["FG_URL"].rstrip("/") + "/api/v2/monitor/system/dhcp", sec["FG_API_KEY"]).get("results", [])
+            except Exception as e:
+                if "429" in str(e):
+                    state["fg_cool"] = time.time() + 300
+        watcher.run(sec, state, list(LAST_ROWS) if wifi_ok else None, status, leases, client_name, (state.get("dhcp_names") or {}).get("names", {}))
+        save_state(state)
+    except Exception as e:
+        print("watcher error:", repr(e)[:200], file=sys.stderr)
 
 
 if __name__ == "__main__":

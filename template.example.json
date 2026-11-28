@@ -1,0 +1,40 @@
+{
+  "_about": "Documentation input for adapting this dashboard. No code reads this file. Copy it, fill in your own values, then hand it to your AI assistant together with BUILD-WITH-AI.md. All values below are fictional.",
+  "company": {
+    "name": "Example Bakery Co."
+  },
+  "brand": {
+    "name": "Example Bakery Status",
+    "colors": {
+      "ok": "#3f8f3a",
+      "warn": "#d98a0b",
+      "bad": "#d03a38",
+      "accent": "#2f78c4"
+    }
+  },
+  "services": [
+    {"id": "router", "name": "office-router", "role": "Firewall", "address": "192.0.2.1", "probe": "icmp", "critical": true},
+    {"id": "server", "name": "back-office-server", "role": "Docker host", "address": "192.0.2.10", "probe": "self", "critical": true},
+    {"id": "files", "name": "file-share", "role": "NAS", "address": "198.51.100.20", "probe": "icmp", "critical": true},
+    {"id": "till", "name": "till-1", "role": "Point of sale", "address": "192.0.2.31", "probe": "tcp:443", "critical": true},
+    {"id": "printer", "name": "label-printer", "role": "Printer", "address": "192.0.2.40", "probe": "tcp:9100", "critical": false},
+    {"id": "orders", "name": "order-site", "role": "Website", "address": "203.0.113.80", "probe": "tcp:443", "critical": false}
+  ],
+  "containers": [
+    {"id": "orders-app", "name": "Online orders"},
+    {"id": "inventory", "name": "Inventory"}
+  ],
+  "schedules": {
+    "time_zone": "Etc/UTC",
+    "collector": "* * * * *",
+    "desktop_report": "every 1 minute",
+    "backups": [
+      {"what": "Online orders database", "expected_every_hours": 24, "bad_after_hours": 72},
+      {"what": "File share snapshots", "expected_every_hours": 24, "bad_after_hours": 72}
+    ]
+  },
+  "ai": {
+    "provider": "choose one: openai | anthropic | other",
+    "model": "<model-name>"
+  }
+}
